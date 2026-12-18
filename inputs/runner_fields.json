@@ -1,0 +1,20 @@
+[
+  "CI_0_Assigned_person",
+  "CI_1_Runner_ID",
+  "CI_2_Runtime_SHA-256_and_regression_job_identity",
+  "CI_3_Socket_path",
+  "CI_4_Payload_digest",
+  "CI_5_Operation_exit_codes_and_any_errno_or_blocked_step",
+  "CI_6_Raw_logs_and_SHA-256_manifest_reference",
+  "CI_7_Decision_(PASS_/_FAIL_/_BLOCKED)",
+  "CI_8_Reviewer",
+  "OCI_0_Assigned_person",
+  "OCI_1_Runner_ID",
+  "OCI_2_Engine",
+  "OCI_3_Effective_UID/GID_maps_for_0_and_10001",
+  "OCI_4_Cgroup_path",
+  "OCI_5_Enforcement_observations",
+  "OCI_6_Raw_logs_and_SHA-256_manifest_reference",
+  "OCI_7_Decision_(PASS_/_FAIL_/_BLOCKED)",
+  "OCI_8_Reviewer"
+]

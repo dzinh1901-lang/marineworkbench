@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*.zip
+*.pdf
+*.html
+*.csv
+*.log
+*.json
+!inputs/runner_fields.json
+returns/
+evidence/
+templates/
