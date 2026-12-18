@@ -8,13 +8,19 @@ import subprocess
 import tempfile
 from intake import HOLD, require, sha, streamhash
 from review_records import FREEZE
+from frozen import REQUEST, snapshot, compare_tree
 
 
-def audit(bundle, digest, ref, requests, request_digest):
-    return compare(bundle, digest, ref, requests, request_digest, FREEZE)
+def audit(bundle, digest, ref, requests, request_digest, archive=None):
+    require(request_digest==REQUEST, 'Expected the complete frozen request')
+    require(archive is not None, 'Missing source export')
+    receipt, blobs = snapshot(archive)
+    result = compare(bundle, digest, ref, requests, request_digest, FREEZE, blobs)
+    result['snapshot'] = receipt
+    return result
 
 
-def compare(bundle, digest, ref, requests, request_digest, checkpoint):
+def compare(bundle, digest, ref, requests, request_digest, checkpoint, expected=None):
     raw = requests.read_bytes()
     require(sha(raw) == request_digest, 'Object request digest mismatch')
     rows = list(csv.DictReader(io.StringIO(raw.decode()), delimiter='\t'))
@@ -46,6 +52,10 @@ def compare(bundle, digest, ref, requests, request_digest, checkpoint):
         require(len(ids)==1 and re.fullmatch('[0-9a-f]{40}',ids[0]), 'Missing or ambiguous ref')
         tip = git('rev-parse','--verify',ids[0]+'^{commit}').decode().strip()
         git('fsck','--strict','--full','--no-reflogs',tip)
+        git('merge-base','--is-ancestor',checkpoint,tip)
+        tree = None
+        if expected is not None:
+            tree = compare_tree(git('ls-tree','-r','-z','--full-tree',checkpoint),expected)
         records = []
         checked = set()
         for row in rows:
@@ -53,7 +63,7 @@ def compare(bundle, digest, ref, requests, request_digest, checkpoint):
             require(re.fullmatch('[0-9a-f]{40}',rev), 'Expected full commit ID')
             if rev not in checked:
                 require(git('cat-file','-t',rev)==b'commit\n','Expected commit')
-                git('merge-base','--is-ancestor',rev,tip)
+                git('merge-base','--is-ancestor',rev,checkpoint)
                 checked.add(rev)
             if rev==checkpoint and name=='<complete commit, tree and reachable source objects>':
                 continue
@@ -67,7 +77,10 @@ def compare(bundle, digest, ref, requests, request_digest, checkpoint):
             records.append(dict(commit=rev,path=name,sha256=actual,
                                 held_match=match('Held file SHA256 when available'),
                                 candidate_match=match('Candidate file SHA256')))
-        return dict(HOLD,status='HISTORY_REVIEW_REQUIRED',history_authenticated=False,
+        mismatches = [i for i, record in enumerate(records,1) if record['held_match'] is False]
+        inconsistent = bool(mismatches or (tree is not None and not tree['subset_match']))
+        return dict(HOLD,status='REJECTED' if inconsistent else 'HISTORY_REVIEW_REQUIRED',
+                    history_authenticated=False, export_comparison=tree, held_mismatch_rows=mismatches,
                     bundle_sha256=digest,request_sha256=request_digest,controlling_ref=ref,
                     tip=tip,checkpoint=checkpoint,reachable=sorted(checked),files=records,
                     historical_discrepancy='UNVERIFIED')

@@ -37,7 +37,7 @@ def returned(folder):
         keys=[s for s in RUN if s.startswith(k+'_')]
         absent=[s for s in keys if not runner or not runner[s]]
         try:
-            record=review_runner(folder,k)
+            record=review_runner(folder,k,runner)
         except (ValueError,TypeError,KeyError,AttributeError,OSError) as exc:
             record={'status':'REJECTED','qualified':False,'record_sha256':None,
                     'reason':type(exc).__name__}
@@ -64,12 +64,21 @@ def inspect(folder,intake):
     r=review(intake.read_bytes() if intake is not None else encoded(SOURCE),folder)
     r['input_mode']='PINNED_TEMPLATE' if PRIVATE_INPUTS else 'SYNTHETIC_ONLY'
     r['returns']=returned(folder)
-    r['schema']='mwb-intake-receipt/4'
+    r['schema']='mwb-intake-receipt/5'
     r['inventory_status']=r['status']
     if any(lane['record']['status']=='REJECTED' for lane in r['returns']['runners']):
         r['runner_attention']=True
         r['status']='REJECTED'
-    tools=['workbench.py','frame_review.py','review_records.py','inventory_join.py',
+    states={x['path']:x['state'] for x in r['returns']['fields']}
+    for case in r['cases']:
+        for field in case['fields']:
+            present=field['state']=='PRESENT_REVIEW_REQUIRED'
+            filled=states[field['path']]=='REVIEW_REQUIRED'
+            field['alignment']=('BOTH_REQUIRE_REVIEW' if present and filled else
+                                'INVENTORY_ONLY' if present else 'FORM_ONLY' if filled else 'OPEN')
+    r['physical_M130']='HOLD'
+    r['roof_study']={'mesh_owner':'UNVERIFIED','independent_QA':'UNVERIFIED','authorized':False}
+    tools=['workbench.py','frame_review.py','review_records.py','observations.py','inventory_join.py',
            'intake.py','inputs/runner_fields.json','sample.py']
     if PRIVATE_INPUTS:
         tools.extend(['inputs/M130_fields.csv','inputs/live_inventory_intake.json','MarineWorkbench_Implementation.html'])
@@ -86,25 +95,30 @@ def render(r):
     db=json.loads(body)
     forms={x['path']:x for x in r['returns']['fields']}
     joint={v['path']:v['state'] for item in r['cases'] for v in item['fields']}
+    align={v['path']:v['alignment'] for item in r['cases'] for v in item['fields']}
     for item in db['M130']:
+        item['alignment']=align.get(item['path'],'UNAVAILABLE')
         item.update(return_form=forms[item['path']]['state'],inventory=joint.get(item['path'],'REJECTED'),approval='OPEN / independent review required')
     for lane in r['returns']['runners']:
         row=db['Actions'][3 if lane['lane']=='CI' else 4]
         row['receipt']=lane['status']
+        row['evidence_scope']=lane['record'].get('scope','NO_USABLE_RECORD')
+        row['form_conflicts']=','.join(lane['record'].get('issues',[]))
         row['evidence_record']=lane['record']['status']
         row['runner_qualified']='NO / independent job verification required'
         row['missing_receipt_fields']=' • '.join(lane['missing'])
     n=sum(x=='MISSING' for x in joint.values())
     banner=f"<aside><strong>Documentary intake • {r['status']}</strong><br>Inventory • {r['inventory_status']}. Gaps in the original 84 paths: {n if joint else 'unknown'}. Returned PDFs: {len(r['returns']['hashes'])} of 6. A completed form still needs independent review.<br>Receipt SHA-256: <code style='overflow-wrap:anywhere'>{sha(encoded(r))}</code></aside>"
     import html
-    notes=[]
+    notes=['Physical M130 held. Form presence and inventory presence are checked separately.',
+           'VP1304 row 8360 face 4 held. Mesh owner and independent QA approvals are both unverified.']
     for c in r['frame_conflicts']:
         groups=' versus '.join(', '.join(g) for g in c['case_groups'])
         notes.append('Conflicting '+c['field']+' — '+groups)
     for lane in r['returns']['runners']:
-        notes.append(lane['lane']+' evidence: '+lane['record']['status']+' · qualification held')
+        notes.append(lane['lane']+' evidence: '+lane['record']['status']+' · '+lane['record'].get('scope','NO_USABLE_RECORD')+' · qualification held')
     banner=banner.replace('</aside>','<br>'+'<br>'.join(html.escape(note) for note in notes)+'</aside>')
-    start=start.replace('<main><nav','<main>'+banner+'<nav').replace('Implementation plan</h1>','R04 · Evidence review</h1>')
+    start=start.replace('<main><nav','<main>'+banner+'<nav').replace('Implementation plan</h1>','R05 · Evidence review</h1>')
     tail=tail.replace("$('aside')","$('nav + aside')").replace('All entries remain open.', 'All approvals remain open. Search BLANK, NO_RETURN, EVIDENCE_MISSING or REVIEW_REQUIRED to filter returns.')
     return (start+'const db='+json.dumps(db,ensure_ascii=False).replace('<','\\u003c')+';\nconst config='+tail).encode()
 def export(folder,intake,output,prior=None):
@@ -123,16 +137,19 @@ def verify(path):
     with zipfile.ZipFile(path) as z:
         require(z.namelist()==['receipt.json','Review.html','SHA256SUMS'],'Invalid report members')
         raw=z.read('receipt.json');r=readjson(raw)
-        require(r.get('schema')=='mwb-intake-receipt/4','Use the matching prior version for old receipts')
+        require(r.get('schema')=='mwb-intake-receipt/5','Use the matching prior version for old receipts')
         require(all(r.get(k)==v for k,v in HOLD.items()) and z.read('Review.html')==render(r),'Modified report')
         require(z.read('SHA256SUMS').decode()==''.join(f'{sha(z.read(k))}  {k}\n' for k in z.namelist()[:2]),'Report checksum mismatch')
         return raw
 def main():
     p=argparse.ArgumentParser()
     cmd=p.add_subparsers(dest='command',required=True)
+    s=cmd.add_parser('capture-ci')
+    s.add_argument('assignment',type=Path);s.add_argument('digest');s.add_argument('output',type=Path)
+    s=cmd.add_parser('snapshot');s.add_argument('archive',type=Path)
     s=cmd.add_parser('history')
     s.add_argument('bundle',type=Path);s.add_argument('digest');s.add_argument('ref')
-    s.add_argument('requests',type=Path);s.add_argument('request_digest')
+    s.add_argument('requests',type=Path);s.add_argument('request_digest');s.add_argument('archive',type=Path)
     s=cmd.add_parser('reference');s.add_argument('output',type=Path);s.add_argument('--replay',type=Path)
     s=cmd.add_parser('review');s.add_argument('directory',type=Path);s.add_argument('output',type=Path)
     s.add_argument('--inventory',type=Path,default=ROOT/'inputs/live_inventory_intake.json' if PRIVATE_INPUTS else None)
@@ -142,9 +159,15 @@ def main():
     s=cmd.add_parser('sources');s.add_argument('directory',type=Path);s.add_argument('index',type=Path);s.add_argument('digest')
     a=p.parse_args()
     try:
-        if a.command=='history':
+        if a.command=='capture-ci':
+            from runner_capture import capture
+            result=capture(a.assignment,a.digest,a.output)
+        elif a.command=='snapshot':
+            from frozen import snapshot
+            result=snapshot(a.archive)[0]
+        elif a.command=='history':
             from history import audit
-            result=audit(a.bundle,a.digest,a.ref,a.requests,a.request_digest)
+            result=audit(a.bundle,a.digest,a.ref,a.requests,a.request_digest,a.archive)
         elif a.command=='reference':
             from engineering import export_reference
             result=export_reference(a.output,a.replay)

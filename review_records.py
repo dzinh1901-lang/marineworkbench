@@ -37,19 +37,26 @@ def digest_text(s):
     return isinstance(s,str) and len(s)==64 and all(c in '0123456789abcdef' for c in s)
 
 
-def runner(folder, lane):
+def runner(folder, lane, form=None):
+    from observations import check_observations, compare_form
     name=lane+'.json'
     if not (folder/name).exists() and not (folder/name).is_symlink():
-        return {'status':'NO_RECORD','qualified':False}
+        issues=compare_form(lane,form,None)
+        if (folder/(lane+'.trace')).exists():
+            issues.append('orphan_trace')
+        return {'status':'REJECTED' if issues else 'NO_RECORD','qualified':False,'issues':issues}
     raw=local(folder,name).read_bytes()
     doc=readjson(raw)
-    require(doc['schema']=='mwb-runner-evidence/1' and doc['lane']==lane, 'Wrong lane or schema')
+    require(doc['schema'] in ('mwb-runner-evidence/1','mwb-runner-evidence/2') and doc['lane']==lane, 'Wrong lane or schema')
     require(all(text_ok(doc[k]) for k in ('job','runner','operator','reviewer','authorization_ref','utc')),
             'Missing job or reviewer context')
     require(datetime.fromisoformat(doc['utc']).utcoffset()==timedelta(0),
             'Expected an explicit UTC timestamp')
     require(doc['decision']=='PASS' and doc['exit_code']==0 and type(doc['exit_code']) is int,
             'Failure or incomplete decision')
+    issues=compare_form(lane,form,doc)
+    if issues:
+        return dict(status='REJECTED',qualified=False,issues=issues,record_sha256=sha(raw))
     logs=evidence(folder,doc['log'])
     if lane=='CI':
         require(doc['python_sha256']==PYTHON, 'Interpreter drift')
@@ -58,7 +65,7 @@ def runner(folder, lane):
         require(doc['family']=='AF_UNIX' and doc['type']=='SOCK_STREAM' and
                 doc['operations']==OPS and doc['cleanup'] is True, 'Stream round trip missing')
         for a,b in [('sent','received'),('ack_sent','ack_received')]:
-            require(digest_text(doc[a]) and doc[a]==doc[b], 'Payload or acknowledgement mismatch')
+            require(doc[a]!=sha(b'') and digest_text(doc[a]) and doc[a]==doc[b], 'Payload or acknowledgement mismatch')
     else:
         require(lane=='OCI' and doc['image']==IMAGE and doc['argv']==COMMAND and
                 text_ok(doc['engine']) and text_ok(doc['engine_version']), 'Image, engine or command drift')
@@ -74,7 +81,11 @@ def runner(folder, lane):
                     requested==observed, 'Resource limit mismatch '+key)
         require(doc['limits_observed'] is True,'Missing enforcement observations')
         evidence(folder,doc['enforcement_log'])
-    return {'status':'REVIEW_REQUIRED','qualified':False,'record_sha256':sha(raw),'log_sha256':logs}
+    scope = (check_observations(folder,doc) if doc['schema']=='mwb-runner-evidence/2'
+             else 'DECLARATION_ONLY')
+    return dict(status='REVIEW_REQUIRED',qualified=False,record_sha256=sha(raw),
+                log_sha256=logs,scope=scope, enforcement_sha256=doc['enforcement_log']['sha256']
+                if lane=='OCI' else None)
 
 
 def source_set(folder,index,expected):

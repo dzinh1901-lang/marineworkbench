@@ -43,8 +43,8 @@ def render(report):
     for item in report['cases']:
         body.append('<details><summary>'+escape(item['case'])+' · '+str(item['missing'])+' gaps</summary>')
         for x in item['fields']:
-            body.append('<p>'+escape(x['path'])+' — '+escape(x['state'])+'</p>')
+            body.append('<p>'+escape(x['path'])+' — '+escape(x['state'])+' · '+escape(x['alignment'])+'</p>')
         body.append('</details>')
     for lane in report['returns']['runners']:
-        body.append('<p>'+escape(lane['lane'])+' · '+escape(lane['record']['status'])+' · qualification held</p>')
+        body.append('<p>'+escape(lane['lane'])+' · '+escape(lane['record']['status'])+' · '+escape(lane['record'].get('scope','NO_USABLE_RECORD'))+' · qualification held</p>')
     return ''.join(body).encode()

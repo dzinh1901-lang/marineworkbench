@@ -56,14 +56,18 @@ def custody_record(path,role,digest):
         if role=='workshop':
             require(path.name==R15,'Wrong workshop filename')
             output={}
+            members=set()
             with zipfile.ZipFile(src) as z:
                 for i in z.infolist():
                     name=i.filename.removesuffix('/')
                     relative(name)
                     require(((i.external_attr>>16)&0o170000) in (0,0o100000,0o040000) and not i.flag_bits&1,'Unsupported archive member')
-                    require(name not in output,'Duplicate member')
+                    require(name not in members and i.filename==i.orig_filename,'Ambiguous member')
+                    members.add(name)
                     if not i.is_dir():
                         with z.open(i) as f:output[name]=dict(bytes=i.file_size,sha256=streamhash(f))
+            require(not any(str(parent) in output for name in members
+                            for parent in PurePosixPath(name).parents),'File shadows archive directory')
             require(any(v['bytes'] for v in output.values()),'Empty workshop')
             entry['members']=output
         elif role=='handoff':
