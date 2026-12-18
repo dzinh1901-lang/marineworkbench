@@ -1,4 +1,4 @@
-# MarineWorkbench R04
+# MarineWorkbench R05
 
 Offline documentary review tools for geometry, inventory, source custody and runner evidence. This repository starts a new implementation history. It does not establish the ancestry of the historical engineering checkpoint. All engineering and execution holds remain in effect.
 
@@ -7,7 +7,7 @@ Offline documentary review tools for geometry, inventory, source custody and run
 Use Python 3.12 from the repository root. No network, solver, credentials or connected services are needed.
 
 ```sh
-python -B -m unittest -v tests.original_inventory tests.test_r03 tests.test_r04
+python -B -m unittest -v tests.original_inventory tests.test_r03 tests.test_r04 tests.test_r05
 mkdir returns
 python -B workbench.py review returns demo.zip
 python -B workbench.py review returns repeat.zip --replay demo.zip
@@ -46,14 +46,34 @@ The centred four-metre fixture has width 2 + z at height z in [0, 2]. At each qu
 
 The right-handed load fixture maps source coordinates into target axes with +X forward, +Y port and +Z up. Rotate force and free couple, convert the translated point from mm to m once and add the arm cross force at the target origin. Tests cover reflections, reverse transport and unit scale. The checks establish analytic consistency only. No CFD, trim, stability, vessel operation or release is inferred.
 
-Intake schema 4 records inventory status separately. A rejected CI or OCI record rejects the overall packet with exit 2 while retaining the other lane for inspection. Timestamps must declare UTC. Use the original version to replay older receipts.
+Intake schema 5 records inventory status separately. A rejected CI or OCI record rejects the overall packet with exit 2 while retaining the other lane for inspection. Timestamps must declare UTC. Use the original version to replay older receipts.
 
 ## Offline history receipt
 
 Use Git with SHA-1 support in a disposable isolated workspace. Obtain the controlling ref and both SHA-256 digests independently. Keep the complete bundle and the original object-request TSV outside the checkout.
 
 ```sh
-python -B workbench.py history "$bundle" "$bundle_sha256" "$ref" "$tsv" "$tsv_sha256" > history-receipt.json
+python -B workbench.py snapshot "$archive"
+python -B workbench.py history "$bundle" "$bundle_sha256" "$ref" "$tsv" "$tsv_sha256" "$archive" > history-receipt.json
 ```
 
 The command imports objects into an empty temporary bare repository, verifies the object graph and requires every requested commit including the frozen checkpoint to be reachable from the named tip. It reports held and candidate file comparisons separately. False means different bytes and null means no comparator. Review all differences, request coverage, signatures, separate successor delivery and source authority independently. Exit 3 means review required even if hashes match. Exit 2 rejects invalid evidence. No remote connection or source execution is needed. The bundle tests construct disposable synthetic histories using local Git.
+
+R05 pins the original export and six-revision TSV independently of supplied hashes. Snapshot review checks all 4,035 listed members. It derives Git identities for 4,012 paths outside source/.local/ and reports 18 local exclusions. The history command requires all five earlier objects to be ancestors of the checkpoint. The checkpoint must be reachable from the supplied ref. Missing, changed or linked export files and held comparator mismatches reject the result. Additional repository paths are counted for manual review. This is a subset check and does not prove complete tree equality, mode equality or delivery authority.
+
+## Runner handoff
+
+Only an operator already assigned an approved regression runner should use capture-ci. The operator must verify the assignment outside the tool. The assignment JSON has exactly six nonempty text fields named job, runner, operator, reviewer, authorization_ref and regression_identity. Use the decimal effective UID and GID joined by a colon for regression_identity. Pass an independently supplied SHA-256. Use a fresh private output directory. Do not use a public return folder.
+
+```sh
+"$pinned_python" -B workbench.py capture-ci "$assignment" "$assignment_sha256" "$output"
+python -B workbench.py review "$output" "$receipt"
+```
+
+The capture checks effective identity and interpreter hash, then exchanges a random payload and acknowledgment on a temporary Unix stream socket. It never starts a regression. Retain the assignment, trace, record and raw operator log. Exit 3 means review is still required. Failures exit 2. A trace without a matching record is incomplete and rejects intake.
+
+A v1 runner record remains a declaration. For v2 use the same fields and set schema to mwb-runner-evidence/2. The log must point to a hash-bound JSON trace. See tests/test_r05.py for the two layouts. CI verifies nonempty byte counts, matching hashes, operation order, errno and cleanup. The OCI profile compares the pinned image, invocation, root and application process IDs, parent IDs, kernel mapping text and cgroup v2 membership. Supply a separate enforcement_log containing cpu.max, memory.max and before/after counters from the same container. This profile needs increases in both nr_throttled and memory.events max (field memory_events_max). Collect existing approved observations only. Other evidence formats and quiet counters require manual review and cannot establish enforcement through this profile. No engine is started here.
+
+The PDF and record use the same operator, runner, decision and reviewer fields. Use the CI sent digest or OCI cgroup path as applicable. A conflicting form rejects the packet. Structured observations can still be fabricated. Independently verify job authority, raw logs and signatures. Neither evidence profile grants qualification.
+
+Every inventory path distinguishes OPEN, FORM_ONLY, INVENTORY_ONLY and BOTH_REQUIRE_REVIEW. This compares presence only. The two sources must still be checked for semantic agreement, signed revisions and applicability. No form populates the inventory. Roof approvals remain unverified and no study is authorized.
