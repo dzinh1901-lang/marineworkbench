@@ -67,13 +67,15 @@ class Delivery(unittest.TestCase):
         tip=__import__('subprocess').check_output(['git','bundle','list-heads',fx.path]).decode().split()[0]
         self.index=dict(controlling_ref='refs/heads/test',successor=tip,files={})
         self.core=dict(status='HISTORY_REVIEW_REQUIRED',tip=fx.rev)
+        (self.root/'snapshot').write_bytes(b'fixture snapshot')
+        (self.root/'index').write_bytes(b'fixture source index')
         raw=b'fixture delivery'
         (self.root/'bytes').write_bytes(raw)
         self.spec=dict(schema='mwb-delivery-comparison/1',
-            index=dict(path='request',sha256='fixture'),
+            index=dict(path='index',sha256=sha(b'fixture source index')),
             core=dict(path='delta',sha256='fixture-core',ref=self.index['controlling_ref'],tip=fx.rev),
             successor=dict(path='complete',sha256=fx.args[1],ref='refs/heads/main'),
-            delivered_bytes=dict(path='bytes',sha256=sha(raw)),request_path='request',snapshot_path='request')
+            delivered_bytes=dict(path='bytes',sha256=sha(raw)),request_path='request',snapshot_path='snapshot')
 
     def compare(self):
         self.plan.write_bytes(encoded(self.spec))

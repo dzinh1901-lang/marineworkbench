@@ -3,6 +3,16 @@ from intake import local, readjson, require, sha
 from review_records import OPS
 
 
+def require_no_failure(item):
+    """Reject contradictory outcomes even when the enclosing record says PASS."""
+    require(isinstance(item, dict), 'Expected observation object')
+    require(item.get('error') in (None, ''), 'Failure reported in evidence')
+    for key in ('errno', 'exit_code'):
+        if key in item:
+            require(type(item[key]) is int and item[key] == 0, 'Invalid or failed '+key)
+    require(item.get('decision', 'PASS') == 'PASS', 'Conflicting evidence decision')
+
+
 def read_record(folder, item):
     raw = local(folder,item['path']).read_bytes()
     require(sha(raw)==item['sha256'], 'Observation bytes changed')
@@ -11,6 +21,7 @@ def read_record(folder, item):
 
 def check_observations(folder, doc):
     trace = read_record(folder,doc['log'])
+    require_no_failure(trace)
     require(trace['schema']=='mwb-observations/1' and
             all(trace[k]==doc[k] for k in ('lane','runner','job','utc','authorization_ref')),
             'Observation belongs to another job')
@@ -23,7 +34,8 @@ def check_observations(folder, doc):
                 isinstance(trace['path'],str) and trace['path'].startswith('/') and
                 trace['path'] not in ('/','') and trace['removed'] is True, 'Wrong endpoint')
         for event in events:
-            require(type(event['errno']) is int and event['errno']==0, 'Stream error')
+            require_no_failure(event)
+            require('errno' in event, 'Stream outcome missing')
         for event,key in zip(events[4:8], ('sent','received','ack_sent','ack_received')):
             require(type(event['bytes']) is int and event['bytes']>0 and
                     event['sha256']==doc[key] and event['sha256']!=sha(b''), 'Invalid transfer')
@@ -45,6 +57,7 @@ def check_observations(folder, doc):
                 parent = trace[role]['parent_'+key]
                 require(type(parent) is int and parent==mapped, 'Parent identity drift')
         limits = read_record(folder,doc['enforcement_log'])
+        require_no_failure(limits)
         require(limits['schema']=='mwb-cgroup-v2/1' and
                 all(limits[k]==doc[k] for k in ('job','runner','cgroup_path','utc')) and
                 limits['container_id']==trace['container_id'] and

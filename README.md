@@ -7,7 +7,7 @@ Offline documentary review tools for geometry, inventory, source custody and run
 Use Python 3.12 from the repository root. No network, solver, credentials or connected services are needed.
 
 ```sh
-python -B -m unittest -v tests.original_inventory tests.test_r03 tests.test_r04 tests.test_r05 tests.test_r06
+python -B -m unittest -v tests.original_inventory tests.test_r03 tests.test_r04 tests.test_r05 tests.test_r06 tests.test_conflicts
 mkdir returns
 python -B workbench.py review returns demo.zip
 python -B workbench.py review returns repeat.zip --replay demo.zip
@@ -108,3 +108,9 @@ python -B workbench.py flag-map "$baseline_csv_gz" "$guarded_csv_gz"
 Only the two pinned location maps are supported. The map command distinguishes face and cell IDs. It joins determinant cell IDs to MSH elements and counts each owner and neighbour of strict faces once. The resulting set includes adjacent cells that have no determinant failure. Signatures report combinations per element, without nonorthogonality warnings. Comparisons rely on unchanged element numbering for this archived pair. No metric is recomputed and no topology is altered.
 
 Review schema 6 also summarizes the four cases by five owners. Counts under Both present are pending documentary comparison. Zero gaps cannot release a physical case.
+
+## R06 follow-up checks
+
+The delivery comparison requires distinct SHA-256 identities across the comparison document, index, core and successor bundles, delivered archive, workshop and handoff records, object request and source snapshot. A renamed copy still counts as repeated evidence. A rejection requires manual reconciliation with the source custodian.
+
+The runner reader rejects explicit errors, nonzero or malformed errno and exit codes, and contradictory decisions on the record, trace, stream operations or enforcement observations. Legacy declarations remain declarations. Matching records do not authenticate a runner. Run the focused offline controls with `python -B -m unittest -v tests.test_conflicts`.
