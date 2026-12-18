@@ -28,16 +28,20 @@ def check_delivery(folder, plan, digest):
                     REQUEST,local(folder,spec['snapshot_path']))
     require(history['tip']==core['tip'], 'Controlling tip drift')
     successor = spec['successor']
-    require(successor['sha256']!=core['sha256'], 'Expected separate successor delivery')
+    # Compare actual supporting bytes too, so a renamed file cannot fill two roles.
+    roles = [digest, spec['index']['sha256'], core['sha256'], successor['sha256'],
+             spec['delivered_bytes']['sha256']]
+    roles.extend(r['sha256'] for r in index['files'].values())
+    for key in ('request_path', 'snapshot_path'):
+        with local(folder,spec[key]).open('rb') as f:
+            roles.append(streamhash(f))
+    require(len(set(roles))==len(roles), 'Repeated source evidence requires manual review')
     with verified_bundle(*artifact('successor'),successor['ref']) as (git, tip):
         require(tip==index['successor'], 'Successor tip differs from index')
         tree = git('rev-parse',tip+'^{tree}').decode().strip()
     delivered, expected = artifact('delivered_bytes')
     with delivered.open('rb') as f:
         require(delivered.stat().st_size and streamhash(f)==expected,'Delivered bytes mismatch')
-    require(expected not in {core['sha256'],successor['sha256'],spec['index']['sha256'],
-                              *(r['sha256'] for r in index['files'].values())},
-            'Repeated source evidence requires manual review')
     return dict(HOLD, status='REJECTED' if history['status']=='REJECTED' else 'DELIVERY_REVIEW_REQUIRED',
                 historical_discrepancy='UNVERIFIED',history_authenticated=False,
                 signatory_authenticated=False,plan_sha256=digest,core=history,index=index,

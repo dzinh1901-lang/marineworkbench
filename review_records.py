@@ -38,7 +38,7 @@ def digest_text(s):
 
 
 def runner(folder, lane, form=None):
-    from observations import check_observations, compare_form
+    from observations import check_observations, compare_form, require_no_failure
     name=lane+'.json'
     if not (folder/name).exists() and not (folder/name).is_symlink():
         issues=compare_form(lane,form,None)
@@ -47,6 +47,7 @@ def runner(folder, lane, form=None):
         return {'status':'REJECTED' if issues else 'NO_RECORD','qualified':False,'issues':issues}
     raw=local(folder,name).read_bytes()
     doc=readjson(raw)
+    require_no_failure(doc)
     require(doc['schema'] in ('mwb-runner-evidence/1','mwb-runner-evidence/2') and doc['lane']==lane, 'Wrong lane or schema')
     require(all(text_ok(doc[k]) for k in ('job','runner','operator','reviewer','authorization_ref','utc')),
             'Missing job or reviewer context')
