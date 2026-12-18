@@ -1,4 +1,5 @@
 """Offline evidence from a complete Git bundle. No checkout, fetch or ref update."""
+from contextlib import contextmanager
 import csv
 import io
 import os
@@ -26,32 +27,7 @@ def compare(bundle, digest, ref, requests, request_digest, checkpoint, expected=
     rows = list(csv.DictReader(io.StringIO(raw.decode()), delimiter='\t'))
     require(re.fullmatch('[0-9a-f]{40}',checkpoint) and
             any(r['Commit']==checkpoint for r in rows), 'Checkpoint missing')
-    require(ref.startswith(('refs/heads/','refs/tags/')), 'Full controlling ref required')
-    require(bundle.is_file() and not bundle.is_symlink(), 'Expected regular bundle')
-    with tempfile.TemporaryDirectory() as tmp:
-        local = Path(tmp)/'incoming.bundle'
-        with bundle.open('rb') as src, local.open('xb') as dst:
-            while block := src.read(1048576):
-                dst.write(block)
-        with local.open('rb') as f:
-            require(streamhash(f)==digest, 'Bundle digest mismatch')
-
-        def git(*args):
-            env = dict(PATH=os.environ['PATH'], HOME=tmp, GIT_CONFIG_NOSYSTEM='1',
-                       GIT_NO_REPLACE_OBJECTS='1', GIT_ALLOW_PROTOCOL='', LC_ALL='C')
-            result = subprocess.run(['git',*args],cwd=tmp,env=env,timeout=120,
-                                    stdin=subprocess.DEVNULL,capture_output=True)
-            require(result.returncode==0, 'Git verification failed at '+args[0])
-            return result.stdout
-
-        git('init','--bare','--template=','--object-format=sha1','.')
-        git('check-ref-format',ref)
-        git('bundle','verify',str(local))
-        heads = git('bundle','unbundle',str(local)).splitlines()
-        ids = [h.split()[0].decode() for h in heads if h.split()[1]==ref.encode()]
-        require(len(ids)==1 and re.fullmatch('[0-9a-f]{40}',ids[0]), 'Missing or ambiguous ref')
-        tip = git('rev-parse','--verify',ids[0]+'^{commit}').decode().strip()
-        git('fsck','--strict','--full','--no-reflogs',tip)
+    with verified_bundle(bundle, digest, ref) as (git, tip):
         git('merge-base','--is-ancestor',checkpoint,tip)
         tree = None
         if expected is not None:
@@ -84,3 +60,36 @@ def compare(bundle, digest, ref, requests, request_digest, checkpoint, expected=
                     bundle_sha256=digest,request_sha256=request_digest,controlling_ref=ref,
                     tip=tip,checkpoint=checkpoint,reachable=sorted(checked),files=records,
                     historical_discrepancy='UNVERIFIED')
+
+
+
+@contextmanager
+def verified_bundle(bundle, digest, ref):
+    """Read an independently pinned, self-contained bundle without a checkout."""
+    require(ref.startswith(('refs/heads/','refs/tags/')), 'Full controlling ref required')
+    require(bundle.is_file() and not bundle.is_symlink(), 'Expected regular bundle')
+    with tempfile.TemporaryDirectory() as tmp:
+        local = Path(tmp)/'incoming.bundle'
+        with bundle.open('rb') as src, local.open('xb') as dst:
+            while block := src.read(1048576):
+                dst.write(block)
+        with local.open('rb') as f:
+            require(streamhash(f)==digest, 'Bundle digest mismatch')
+
+        def git(*args):
+            env = dict(PATH=os.environ['PATH'], HOME=tmp, GIT_CONFIG_NOSYSTEM='1',
+                       GIT_NO_REPLACE_OBJECTS='1', GIT_ALLOW_PROTOCOL='', LC_ALL='C')
+            result = subprocess.run(['git',*args],cwd=tmp,env=env,timeout=120,
+                                    stdin=subprocess.DEVNULL,capture_output=True)
+            require(result.returncode==0, 'Git verification failed at '+args[0])
+            return result.stdout
+
+        git('init','--bare','--template=','--object-format=sha1','.')
+        git('check-ref-format',ref)
+        git('bundle','verify',str(local))
+        heads = git('bundle','unbundle',str(local)).splitlines()
+        ids = [h.split()[0].decode() for h in heads if h.split()[1]==ref.encode()]
+        require(len(ids)==1 and re.fullmatch('[0-9a-f]{40}',ids[0]), 'Missing or ambiguous ref')
+        tip = git('rev-parse','--verify',ids[0]+'^{commit}').decode().strip()
+        git('fsck','--strict','--full','--no-reflogs',tip)
+        yield git, tip

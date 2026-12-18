@@ -37,6 +37,8 @@ def render(report):
           '<h1>MarineWorkbench · Synthetic review</h1><p>HOLD · No engineering or execution authority.</p>']
     body.append('<h2>'+escape(report['status'])+'</h2>')
     body.append('<p>Inventory · '+escape(report['inventory_status'])+'</p>')
+    from coverage_review import table
+    body.append(table(report['coverage']))
     for conflict in report['frame_conflicts']:
         groups=' versus '.join(', '.join(cases) for cases in conflict['case_groups'])
         body.append('<p>Conflicting '+escape(conflict['field'])+' — '+escape(groups)+'</p>')
