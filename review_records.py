@@ -108,6 +108,6 @@ def source_set(folder,index,expected):
         row=d['files'][role]
         result[role]=custody_record(local(folder,row['path']),role,row['sha256'])
     require(len({r['sha256'] for r in result.values()})==4,'Repeated artifact requires review')
-    return dict(HOLD,status='INDEX_MATCH_ONLY',index_sha256=expected,files=result,
+    return dict(HOLD,controlling_ref=d['controlling_ref'],successor=candidate,status='INDEX_MATCH_ONLY',index_sha256=expected,files=result,
                 history_authenticated=False,signatory_authenticated=False,
                 historical_discrepancy='UNVERIFIED')

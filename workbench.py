@@ -1,4 +1,5 @@
 """Review packets without modifying any authoritative input."""
+from coverage_review import summarize, table
 from review_records import runner as review_runner, source_set
 import argparse,io,json,sys,zipfile
 from pathlib import Path
@@ -64,7 +65,7 @@ def inspect(folder,intake):
     r=review(intake.read_bytes() if intake is not None else encoded(SOURCE),folder)
     r['input_mode']='PINNED_TEMPLATE' if PRIVATE_INPUTS else 'SYNTHETIC_ONLY'
     r['returns']=returned(folder)
-    r['schema']='mwb-intake-receipt/5'
+    r['schema']='mwb-intake-receipt/6'
     r['inventory_status']=r['status']
     if any(lane['record']['status']=='REJECTED' for lane in r['returns']['runners']):
         r['runner_attention']=True
@@ -76,9 +77,10 @@ def inspect(folder,intake):
             filled=states[field['path']]=='REVIEW_REQUIRED'
             field['alignment']=('BOTH_REQUIRE_REVIEW' if present and filled else
                                 'INVENTORY_ONLY' if present else 'FORM_ONLY' if filled else 'OPEN')
+    r['coverage']=summarize(r['cases'])
     r['physical_M130']='HOLD'
     r['roof_study']={'mesh_owner':'UNVERIFIED','independent_QA':'UNVERIFIED','authorized':False}
-    tools=['workbench.py','frame_review.py','review_records.py','observations.py','inventory_join.py',
+    tools=['coverage_review.py','workbench.py','frame_review.py','review_records.py','observations.py','inventory_join.py',
            'intake.py','inputs/runner_fields.json','sample.py']
     if PRIVATE_INPUTS:
         tools.extend(['inputs/M130_fields.csv','inputs/live_inventory_intake.json','MarineWorkbench_Implementation.html'])
@@ -118,7 +120,7 @@ def render(r):
     for lane in r['returns']['runners']:
         notes.append(lane['lane']+' evidence: '+lane['record']['status']+' · '+lane['record'].get('scope','NO_USABLE_RECORD')+' · qualification held')
     banner=banner.replace('</aside>','<br>'+'<br>'.join(html.escape(note) for note in notes)+'</aside>')
-    start=start.replace('<main><nav','<main>'+banner+'<nav').replace('Implementation plan</h1>','R05 · Evidence review</h1>')
+    start=start.replace('<main><nav','<main>'+banner+table(r['coverage'])+'<nav').replace('Implementation plan</h1>','R06 · Evidence review</h1>')
     tail=tail.replace("$('aside')","$('nav + aside')").replace('All entries remain open.', 'All approvals remain open. Search BLANK, NO_RETURN, EVIDENCE_MISSING or REVIEW_REQUIRED to filter returns.')
     return (start+'const db='+json.dumps(db,ensure_ascii=False).replace('<','\\u003c')+';\nconst config='+tail).encode()
 def export(folder,intake,output,prior=None):
@@ -137,13 +139,22 @@ def verify(path):
     with zipfile.ZipFile(path) as z:
         require(z.namelist()==['receipt.json','Review.html','SHA256SUMS'],'Invalid report members')
         raw=z.read('receipt.json');r=readjson(raw)
-        require(r.get('schema')=='mwb-intake-receipt/5','Use the matching prior version for old receipts')
+        require(r.get('schema')=='mwb-intake-receipt/6','Use the matching prior version for old receipts')
         require(all(r.get(k)==v for k,v in HOLD.items()) and z.read('Review.html')==render(r),'Modified report')
         require(z.read('SHA256SUMS').decode()==''.join(f'{sha(z.read(k))}  {k}\n' for k in z.namelist()[:2]),'Report checksum mismatch')
         return raw
 def main():
     p=argparse.ArgumentParser()
     cmd=p.add_subparsers(dest='command',required=True)
+    s=cmd.add_parser('flag-map')
+    s.add_argument('baseline',type=Path);s.add_argument('guarded',type=Path)
+    for name in ('delivery','job'):
+        s=cmd.add_parser(name)
+        s.add_argument('directory',type=Path)
+        if name=='job':
+            s.add_argument('lane',choices=['CI','OCI'])
+        s.add_argument('document',type=Path)
+        s.add_argument('digest')
     s=cmd.add_parser('capture-ci')
     s.add_argument('assignment',type=Path);s.add_argument('digest');s.add_argument('output',type=Path)
     s=cmd.add_parser('snapshot');s.add_argument('archive',type=Path)
@@ -159,7 +170,16 @@ def main():
     s=cmd.add_parser('sources');s.add_argument('directory',type=Path);s.add_argument('index',type=Path);s.add_argument('digest')
     a=p.parse_args()
     try:
-        if a.command=='capture-ci':
+        if a.command=='flag-map':
+            from mesh_review import compare_maps
+            result=compare_maps(a.baseline,a.guarded)
+        elif a.command=='job':
+            from reconciliation import check_job
+            result=check_job(a.directory,a.lane,a.document,a.digest)
+        elif a.command=='delivery':
+            from reconciliation import check_delivery
+            result=check_delivery(a.directory,a.document,a.digest)
+        elif a.command=='capture-ci':
             from runner_capture import capture
             result=capture(a.assignment,a.digest,a.output)
         elif a.command=='snapshot':

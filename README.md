@@ -1,4 +1,4 @@
-# MarineWorkbench R05
+# MarineWorkbench R06
 
 Offline documentary review tools for geometry, inventory, source custody and runner evidence. This repository starts a new implementation history. It does not establish the ancestry of the historical engineering checkpoint. All engineering and execution holds remain in effect.
 
@@ -7,7 +7,7 @@ Offline documentary review tools for geometry, inventory, source custody and run
 Use Python 3.12 from the repository root. No network, solver, credentials or connected services are needed.
 
 ```sh
-python -B -m unittest -v tests.original_inventory tests.test_r03 tests.test_r04 tests.test_r05
+python -B -m unittest -v tests.original_inventory tests.test_r03 tests.test_r04 tests.test_r05 tests.test_r06
 mkdir returns
 python -B workbench.py review returns demo.zip
 python -B workbench.py review returns repeat.zip --replay demo.zip
@@ -46,7 +46,7 @@ The centred four-metre fixture has width 2 + z at height z in [0, 2]. At each qu
 
 The right-handed load fixture maps source coordinates into target axes with +X forward, +Y port and +Z up. Rotate force and free couple, convert the translated point from mm to m once and add the arm cross force at the target origin. Tests cover reflections, reverse transport and unit scale. The checks establish analytic consistency only. No CFD, trim, stability, vessel operation or release is inferred.
 
-Intake schema 5 records inventory status separately. A rejected CI or OCI record rejects the overall packet with exit 2 while retaining the other lane for inspection. Timestamps must declare UTC. Use the original version to replay older receipts.
+Intake schema 6 records inventory status separately. A rejected CI or OCI record rejects the overall packet with exit 2 while retaining the other lane for inspection. Timestamps must declare UTC. Use the original version to replay older receipts.
 
 ## Offline history receipt
 
@@ -77,3 +77,34 @@ A v1 runner record remains a declaration. For v2 use the same fields and set sch
 The PDF and record use the same operator, runner, decision and reviewer fields. Use the CI sent digest or OCI cgroup path as applicable. A conflicting form rejects the packet. Structured observations can still be fabricated. Independently verify job authority, raw logs and signatures. Neither evidence profile grants qualification.
 
 Every inventory path distinguishes OPEN, FORM_ONLY, INVENTORY_ONLY and BOTH_REQUIRE_REVIEW. This compares presence only. The two sources must still be checked for semantic agreement, signed revisions and applicability. No form populates the inventory. Roof approvals remain unverified and no study is authorized.
+
+## R06 cross-checks
+
+All commands below are offline and exit 3 when review remains held. Exit 2 rejects invalid or incompatible evidence. Use separately retained SHA-256 values supplied through a trusted channel. The new comparison documents are optional review inputs. Keep original deliveries intact.
+
+### Source delivery
+
+```sh
+python -B workbench.py delivery "$folder" "$comparison" "$comparison_sha256"
+```
+
+The comparison JSON uses schema mwb-delivery-comparison/1. The index, core, successor and delivered_bytes keys each contain a relative path and sha256. Core additionally has ref and tip. Successor has ref. Use the original index format consumed by sources. Set request_path and snapshot_path to relative paths inside the folder. Supply two self-contained bundles and the separately delivered successor archive. The index controlling_ref must equal the core ref. The core tip must match the recorded full commit. The successor ref must peel to the full successor commit in the index. Both bundles are read independently in temporary bare repositories. The successor archive hash checks custody only. Its correspondence to the Git tree requires the delivery manifest and producer review. No signature or historical calculation is authenticated here.
+
+### Independent job assignment
+
+```sh
+python -B workbench.py job "$folder" CI "$assignment" "$assignment_sha256"
+python -B workbench.py job "$folder" OCI "$web_assignment" "$web_assignment_sha256"
+```
+
+Use the original assignment and trace from capture-ci. The CI profile checks the 32-byte request and 35-byte reply lengths. The web assignment uses job, runner, operator, reviewer, authorization_ref, image, engine and requested from the OCI record. Capture the preassigned assignment_sha256 in the trace and enforcement log at observation time. Keep older unbound evidence for separate review. Never retrofit a missing pin. The job command compares machine records with the assignment. Run review separately for any returned PDF. Neither comparison verifies the human signatory or grants execution.
+
+### Archived flag incidence
+
+```sh
+python -B workbench.py flag-map "$baseline_csv_gz" "$guarded_csv_gz"
+```
+
+Only the two pinned location maps are supported. The map command distinguishes face and cell IDs. It joins determinant cell IDs to MSH elements and counts each owner and neighbour of strict faces once. The resulting set includes adjacent cells that have no determinant failure. Signatures report combinations per element, without nonorthogonality warnings. Comparisons rely on unchanged element numbering for this archived pair. No metric is recomputed and no topology is altered.
+
+Review schema 6 also summarizes the four cases by five owners. Counts under Both present are pending documentary comparison. Zero gaps cannot release a physical case.
