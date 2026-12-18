@@ -1,0 +1,221 @@
+name: R07 public checks only
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: r07-public
+  cancel-in-progress: false
+jobs:
+  public-regression:
+    if: github.repository_id == '1501721125' && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Public R06 regression only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          base=097e4d34f5f62ec1633725f5ec34ba46dbb5a2ea
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          trap 'exit 1' INT TERM
+          cd "$work"
+          git init -q public
+          cd public
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch -q --depth=1 https://github.com/dzinh1901-lang/marineworkbench.git "$base"
+          test "$(git rev-parse FETCH_HEAD)" = "$base"
+          test "$(git rev-parse 'FETCH_HEAD^{tree}')" = f20c2620b96f08e7bb6e79598d48a582def3fd8b
+          git checkout -q --detach "$base"
+          test "$(id -un)" = runner
+          test "$(id -u)" != 0
+          python3 -B -m unittest tests.original_inventory tests.test_r03 tests.test_r04 tests.test_r05 tests.test_r06 tests.test_conflicts 2>&1 | tee "$work/result"
+          grep -Eq '^Ran 92 tests in ' "$work/result"
+          test "$(tail -n 1 "$work/result")" = 'OK (skipped=1)'
+          cd "$RUNNER_TEMP"
+          rm -rf -- "$work"
+          trap - EXIT
+          echo "Public regression only, 91 passed and 1 excluded, $base, run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
+  stream:
+    if: github.repository_id == '1501721125' && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Public runner identity and pinned CPython
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          trap 'exit 1' INT TERM
+          cd "$work"
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 -o runtime.tgz 'https://github.com/astral-sh/python-build-standalone/releases/download/20260825/cpython-3.12.14%2B20260825-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz'
+          echo '7ce4a71285d913955a76053cc7605ea96da8ecada54dba9cf395245961816421  runtime.tgz' | sha256sum -c -
+          tar -xzf runtime.tgz
+          echo 'fa67443527ed9647f760d807e2a38f26340757123e643c4639cf273ed15d5ea7  python/bin/python3.12' | sha256sum -c -
+          receipt=$(python/bin/python3.12 -I -B - <<'PY'
+          import hashlib, os, pwd, socket, sys, tempfile
+          from pathlib import Path
+          def check(condition):
+              if not condition:
+                  raise RuntimeError('Stream verification failed')
+          def read_exact(sock, size):
+              data = bytearray()
+              while len(data) < size:
+                  chunk = sock.recv(size - len(data))
+                  check(chunk)
+                  data.extend(chunk)
+              return bytes(data)
+          check(sys.version_info[:3] == (3,12,14))
+          expected = pwd.getpwnam('runner')
+          uid,gid = os.geteuid(),os.getegid()
+          check((uid,gid)==(expected.pw_uid,expected.pw_gid) and uid!=0 and gid!=0)
+          request = os.urandom(32)
+          with tempfile.TemporaryDirectory(dir=os.getcwd()) as root:
+              path = str(Path(root)/'probe.sock')
+              with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s, socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as c:
+                  s.settimeout(5)
+                  c.settimeout(5)
+                  s.bind(path)
+                  s.listen(1)
+                  c.connect(path)
+                  peer,_ = s.accept()
+                  with peer:
+                      peer.settimeout(5)
+                      c.sendall(request)
+                      received = read_exact(peer,32)
+                      check(received==request)
+                      peer.sendall(b'ACK'+received)
+                      reply = read_exact(c,35)
+                      check(reply==b'ACK'+request)
+              os.unlink(path)
+          check(not os.path.lexists(root))
+          print('AF_UNIX SOCK_STREAM capability only | CPython 3.12.14 | runner',uid,gid)
+          print('request 32 and ACK 35 verified | cleanup passed |',hashlib.sha256(request).hexdigest(),hashlib.sha256(reply).hexdigest())
+          print('Run',os.environ['GITHUB_RUN_ID'],'attempt',os.environ['GITHUB_RUN_ATTEMPT'])
+          PY
+          )
+          cd "$RUNNER_TEMP"
+          rm -rf -- "$work"
+          trap - EXIT
+          printf '%s\n' "$receipt" >> "$GITHUB_STEP_SUMMARY"
+  synthetic-oci:
+    if: github.repository_id == '1501721125' && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Public Linux amd64 container capability only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs
+          image=docker.io/library/node@sha256:e1582112fb9f152ed38eefcd712efc93fee1becb519fdfa57574d5e07eaa5e7d
+          docker pull --quiet --platform linux/amd64 "$image"
+          config=sha256:4d4657ef82b5cf8fd56373dbf8b145cdc6d1d7aabbaca1e6a361efedae04e052
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = "$config"
+          script=$(cat <<'JS'
+          const fs = require('node:fs');
+          const file = '/tmp/pressure.bin';
+          const timer = setInterval(()=>{},1000);
+          process.on('SIGTERM',()=>{ clearInterval(timer); console.log('clean'); });
+          if (process.geteuid()!==10001 || process.getegid()!==10001) process.exit(2);
+          process.once('SIGUSR2',()=>{
+            const stop=Date.now()+3000;
+            while(Date.now()<stop) Math.sqrt(Date.now());
+            const fd=fs.openSync(file,'wx',0o600);
+            const block=Buffer.alloc(1024*1024,97);
+            try {
+              for(let i=0;i<256;i++) {
+                if(fs.writeSync(fd,block)!==block.length) process.exit(3);
+              }
+              fs.fsyncSync(fd);
+            } finally { fs.closeSync(fd); fs.unlinkSync(file); }
+            console.log('done');
+          });
+          console.log('application');
+          JS
+          )
+          work=$(mktemp -d)
+          cleanup() {
+            local rc=$?
+            if [[ -s "$work/id" ]]; then
+              docker rm -f "$(cat "$work/id")" >/dev/null || rc=1
+            fi
+            rm -rf -- "$work" || rc=1
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          trap 'exit 1' INT TERM
+          docker create --cidfile "$work/id" --pull=never --network none \
+            --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges \
+            --cpu-period 100000 --cpu-quota 25000 --memory 128m --memory-swap 128m \
+            --pids-limit 64 --entrypoint node "$image" -e "$script" >/dev/null
+          cid=$(cat "$work/id")
+          [[ "$cid" =~ ^[0-9a-f]{64}$ ]]
+          test "$(docker inspect -f '{{.Image}}' "$cid")" = "$config"
+          test "$(docker inspect -f '{{.HostConfig.Privileged}} {{.HostConfig.NetworkMode}} {{len .Mounts}} {{.Config.User}}' "$cid")" = 'false none 0 10001:10001'
+          docker start "$cid" >/dev/null
+          wait_marker() {
+            for i in {1..60}; do
+              test "$(docker inspect -f '{{.State.Running}}' "$cid")" = true || return 1
+              if docker logs "$cid" | grep -Fxq "$1"; then return 0; fi
+              sleep 1
+            done
+            return 1
+          }
+          wait_marker application
+          pid=$(docker inspect -f '{{.State.Pid}}' "$cid")
+          [[ "$pid" =~ ^[1-9][0-9]*$ ]]
+          group=$(awk -F: '$1=="0"{print $3}' "/proc/$pid/cgroup")
+          [[ "$group" == *"$cid"* ]]
+          cg="/sys/fs/cgroup$group"
+          test "$(cat "$cg/cpu.max")" = '25000 100000'
+          test "$(cat "$cg/memory.max")" = 134217728
+          # Check root coverage in both maps without starting a root process.
+          status="/proc/$pid/status"
+          grep -Eq '^CapEff:[[:space:]]+0+$' "$status"
+          grep -Eq '^NoNewPrivs:[[:space:]]+1$' "$status"
+          for kind in uid gid; do
+            map="/proc/$pid/${kind}_map"
+            translate() {
+              awk -v n="$1" '$1<=n && n<$1+$3 {printf "%.0f\n",$2+n-$1}' "$map"
+            }
+            root=$(translate 0)
+            app=$(translate 10001)
+            label=Uid
+            if [[ "$kind" == gid ]]; then label=Gid; fi
+            observed=$(awk -v k="$label:" '$1==k {print $3}' "$status")
+            [[ "$root" =~ ^[0-9]+$ && "$app" =~ ^[1-9][0-9]*$ ]]
+            [[ "$root" != "$app" && "$app" == "$observed" ]]
+            echo "$kind map 0 -> $root, 10001 -> $app, effective $observed"
+          done
+          counters() {
+            awk '
+              $1=="nr_throttled" || $1=="max" || $1=="oom" || $1=="oom_kill" {
+                if (NF!=2 || $2 !~ /^[0-9]+$/ || ++seen[$1]!=1) exit 1
+                value[$1]=$2
+              }
+              END {
+                if (length(value)!=4 || value["oom"]!=0 || value["oom_kill"]!=0) exit 1
+                print value["nr_throttled"],value["max"]
+              }' "$cg/cpu.stat" "$cg/memory.events"
+          }
+          before=$(counters)
+          docker kill --signal USR2 "$cid" >/dev/null
+          wait_marker done
+          after=$(counters)
+          read -r cpu0 mem0 <<< "$before"
+          read -r cpu1 mem1 <<< "$after"
+          echo "CPU throttling and memory.max events $before -> $after"
+          (( cpu1 > cpu0 && mem1 > mem0 ))
+          docker stop --time 10 "$cid" >/dev/null
+          logs=$(docker logs "$cid" 2>&1)
+          [[ "$logs" == $'application\ndone\nclean' ]]
+          state=$(docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}} {{.State.Running}} {{.RestartCount}} {{if .State.Error}}error{{else}}ok{{end}}' "$cid")
+          test "$state" = '0 false false 0 ok'
+          docker rm "$cid" >/dev/null
+          rm -rf -- "$work"
+          trap - EXIT
+          echo "Synthetic OCI runner capability only | $image | UID/GID 10001 | 0.25 CPU and 128 MiB | counters $before to $after | clean stop | run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
