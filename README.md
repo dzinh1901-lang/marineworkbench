@@ -1,4 +1,4 @@
-# MarineWorkbench R03
+# MarineWorkbench R04
 
 Offline documentary review tools for geometry, inventory, source custody and runner evidence. This repository starts a new implementation history. It does not establish the ancestry of the historical engineering checkpoint. All engineering and execution holds remain in effect.
 
@@ -7,7 +7,7 @@ Offline documentary review tools for geometry, inventory, source custody and run
 Use Python 3.12 from the repository root. No network, solver, credentials or connected services are needed.
 
 ```sh
-python -B -m unittest -v tests.original_inventory tests.test_r03
+python -B -m unittest -v tests.original_inventory tests.test_r03 tests.test_r04
 mkdir returns
 python -B workbench.py review returns demo.zip
 python -B workbench.py review returns repeat.zip --replay demo.zip
@@ -31,3 +31,29 @@ The regression oracle in tests/geometry_review.py independently compares all cas
 - Separate pinned private inputs enable the internal dashboard and optional PDF field-presence checks with pypdf. Do not put real returns in the public checkout. Missing private inputs select an explicitly synthetic profile.
 
 Use trusted, immutable local directories and an isolated, resource-limited environment when reviewing incoming archives. Receipts can contain project metadata. Keep originals and a trusted copy of each digest separately. A digest is no substitute for reviewer approval. No command clears QA-104, G0, pilot holds, physical M130 or VP1304.
+
+## Synthetic hydrostatics and signed load transfer
+
+```sh
+python -B workbench.py reference control.zip
+python -B workbench.py reference second.zip --replay control.zip
+cmp control.zip second.zip
+```
+
+Both commands return 3 on successful verification with holds. Open Reference.html inside the extracted archive. The CSV uses decimal SI values. In reference.json exact fractions are strings. Distances are in metres, areas in square metres, volumes in cubic metres, mass in kg and forces in N unless the key states otherwise.
+
+The centred four-metre fixture has width 2 + z at height z in [0, 2]. At each quarter-metre draft d, compare polygon moments against integrals of width and height times width. The waterplane equals the derivative of volume. Pressure on the two ends has zero vertical component. Sum the bottom and sloping side contributions and compare with the weight of displaced fluid. Each row is a separate balance with its own supported mass. Wetted area includes both ends and excludes the waterplane. Only the wetted-area comparison needs floating arithmetic (absolute tolerance 1e-8, relative 1e-12).
+
+The right-handed load fixture maps source coordinates into target axes with +X forward, +Y port and +Z up. Rotate force and free couple, convert the translated point from mm to m once and add the arm cross force at the target origin. Tests cover reflections, reverse transport and unit scale. The checks establish analytic consistency only. No CFD, trim, stability, vessel operation or release is inferred.
+
+Intake schema 4 records inventory status separately. A rejected CI or OCI record rejects the overall packet with exit 2 while retaining the other lane for inspection. Timestamps must declare UTC. Use the original version to replay older receipts.
+
+## Offline history receipt
+
+Use Git with SHA-1 support in a disposable isolated workspace. Obtain the controlling ref and both SHA-256 digests independently. Keep the complete bundle and the original object-request TSV outside the checkout.
+
+```sh
+python -B workbench.py history "$bundle" "$bundle_sha256" "$ref" "$tsv" "$tsv_sha256" > history-receipt.json
+```
+
+The command imports objects into an empty temporary bare repository, verifies the object graph and requires every requested commit including the frozen checkpoint to be reachable from the named tip. It reports held and candidate file comparisons separately. False means different bytes and null means no comparator. Review all differences, request coverage, signatures, separate successor delivery and source authority independently. Exit 3 means review required even if hashes match. Exit 2 rejects invalid evidence. No remote connection or source execution is needed. The bundle tests construct disposable synthetic histories using local Git.

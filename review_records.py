@@ -1,4 +1,5 @@
 """Optional, offline, declared observations for review. Never run a job or grant access."""
+from datetime import datetime, timedelta
 from intake import HOLD, local, readjson, require, sha, text_ok, streamhash
 
 IMAGE = 'sha256:dc781ae4adfbcd758f81bcee4d43c37aefdcd46c9502825120d20745982e0c8e'
@@ -45,6 +46,8 @@ def runner(folder, lane):
     require(doc['schema']=='mwb-runner-evidence/1' and doc['lane']==lane, 'Wrong lane or schema')
     require(all(text_ok(doc[k]) for k in ('job','runner','operator','reviewer','authorization_ref','utc')),
             'Missing job or reviewer context')
+    require(datetime.fromisoformat(doc['utc']).utcoffset()==timedelta(0),
+            'Expected an explicit UTC timestamp')
     require(doc['decision']=='PASS' and doc['exit_code']==0 and type(doc['exit_code']) is int,
             'Failure or incomplete decision')
     logs=evidence(folder,doc['log'])
